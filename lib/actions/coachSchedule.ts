@@ -390,6 +390,7 @@ export async function updateCoachScheduleEntryAction(
 
   revalidatePath("/staff/coach-schedule");
   revalidatePath("/admin/coach-schedule");
+  revalidatePath("/admin/payroll");
   revalidatePath("/coach/portal");
   revalidatePath("/coach/students");
   return { success: true };
@@ -438,6 +439,7 @@ export async function updateCoachAttendanceStatusAction(
 
   revalidatePath("/staff/coach-schedule");
   revalidatePath("/admin/coach-schedule");
+  revalidatePath("/admin/payroll");
   revalidatePath("/coach/portal");
   revalidatePath("/coach/students");
   return { success: true };
@@ -494,6 +496,7 @@ export async function deleteCoachScheduleEntryAction(compositeId: string) {
 
   revalidatePath("/staff/coach-schedule");
   revalidatePath("/admin/coach-schedule");
+  revalidatePath("/admin/payroll");
   revalidatePath("/coach/portal");
   revalidatePath("/coach/students");
   return { success: true };

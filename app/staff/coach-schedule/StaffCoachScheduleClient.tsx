@@ -15,6 +15,11 @@ import {
   expandScheduleRecords,
 } from "@/app/coach/portal/CoachScheduleTableClient";
 import { groupClassesByVenue } from "@/lib/utils/venueOrder";
+import {
+  buildCoachAttendanceWhatsAppText,
+  buildWhatsAppTextUrl,
+  type CoachAttendanceWhatsAppEntry,
+} from "@/lib/utils/whatsapp";
 
 interface DailyClassSlot {
   key: string;
@@ -112,6 +117,16 @@ export default function StaffCoachScheduleClient({
   // Table Filters
   const [filterCoachId, setFilterCoachId] = useState<string>("all");
   const [filterClassId, setFilterClassId] = useState<string>("all");
+  const [filterDate, setFilterDate] = useState<string>("");
+
+  // WhatsApp Attendance Text Generator Modal State
+  const [showWhatsAppModal, setShowWhatsAppModal] = useState<boolean>(false);
+  const [waScope, setWaScope] = useState<"filtered" | "daily" | "month">("filtered");
+  const [waCoachId, setWaCoachId] = useState<string>("all");
+  const [waDate, setWaDate] = useState<string>(todayStr);
+  const [waIncludeRemarks, setWaIncludeRemarks] = useState<boolean>(true);
+  const [waCustomText, setWaCustomText] = useState<string | null>(null);
+  const [waCopied, setWaCopied] = useState<boolean>(false);
 
   // Edit Modal State
   const [editingRecord, setEditingRecord] = useState<ScheduleRecord | null>(null);
@@ -187,6 +202,7 @@ export default function StaffCoachScheduleClient({
         if (!r.date || !r.date.startsWith(prefix)) return false;
         if (filterCoachId !== "all" && r.coach_id !== filterCoachId) return false;
         if (filterClassId !== "all" && r.class_id !== filterClassId) return false;
+        if (filterDate && r.date !== filterDate) return false;
         return true;
       })
       .sort((a, b) => {
@@ -195,7 +211,7 @@ export default function StaffCoachScheduleClient({
         const nB = parseScheduleNotes(b.notes, b.created_at);
         return (nA.startTime || "").localeCompare(nB.startTime || "");
       });
-  }, [expandedRecords, year, month, filterCoachId, filterClassId]);
+  }, [expandedRecords, year, month, filterCoachId, filterClassId, filterDate]);
 
   // Monthly Attendance & Payment Summary per Coach for (year, month)
   const coachMonthlySummaries = useMemo(() => {
@@ -265,16 +281,158 @@ export default function StaffCoachScheduleClient({
     });
   };
 
-  const handleToggleAttendanceStatus = (rec: ScheduleRecord) => {
-    const nextStatus = rec.status === "present" ? "absent" : "present";
+  const handleUpdateAttendanceStatus = (
+    rec: ScheduleRecord,
+    nextStatus: "present" | "absent" | "medical" | "leave"
+  ) => {
     startTransition(async () => {
       const res = await updateCoachAttendanceStatusAction(rec.id, nextStatus);
       if (res.error) {
-        alert(res.error);
+        setFeedback({ type: "error", text: res.error });
       } else {
+        const coachObj = coaches.find((c) => c.id === rec.coach_id);
+        const cName = rec.users?.display_name || coachObj?.display_name || "Coach";
+        const labelMap: Record<string, string> = {
+          present: "Present",
+          absent: "Absent",
+          medical: "Medical (MC)",
+          leave: "Leave",
+        };
+        setFeedback({
+          type: "success",
+          text: `Updated ${cName}'s attendance on ${rec.date} to ${labelMap[nextStatus] || nextStatus}.`,
+        });
         router.refresh();
       }
     });
+  };
+
+  const openWhatsAppAttendanceModal = (options?: {
+    scope?: "filtered" | "daily" | "month";
+    coachId?: string;
+    date?: string;
+  }) => {
+    setWaScope(options?.scope ?? (filterDate ? "daily" : "filtered"));
+    setWaCoachId(options?.coachId ?? filterCoachId);
+    setWaDate(options?.date ?? (filterDate || todayStr));
+    setWaCustomText(null);
+    setWaCopied(false);
+    setShowWhatsAppModal(true);
+  };
+
+  const generatedWhatsAppAttendanceText = useMemo(() => {
+    const prefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+    let sourceRecords: ScheduleRecord[] = [];
+    let periodLabel = `${MONTHS[month]} ${year}`;
+
+    if (waScope === "daily") {
+      sourceRecords = expandedRecords.filter((r) => {
+        if (r.date !== waDate) return false;
+        if (waCoachId !== "all" && r.coach_id !== waCoachId) return false;
+        return true;
+      });
+      if (waDate) {
+        const [y, m, d] = waDate.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        periodLabel = isNaN(dt.getTime())
+          ? waDate
+          : dt.toLocaleDateString("en-MY", {
+              weekday: "long",
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            });
+      }
+    } else if (waScope === "month") {
+      sourceRecords = expandedRecords.filter((r) => {
+        if (!r.date || !r.date.startsWith(prefix)) return false;
+        if (waCoachId !== "all" && r.coach_id !== waCoachId) return false;
+        return true;
+      });
+    } else {
+      // Current filtered table view (overridden by waCoachId if user changed dropdown in modal)
+      sourceRecords = expandedRecords.filter((r) => {
+        if (!r.date || !r.date.startsWith(prefix)) return false;
+        if (waCoachId !== "all" && r.coach_id !== waCoachId) return false;
+        if (filterClassId !== "all" && r.class_id !== filterClassId) return false;
+        if (filterDate && r.date !== filterDate) return false;
+        return true;
+      });
+      if (filterDate) {
+        const [y, m, d] = filterDate.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        periodLabel = isNaN(dt.getTime())
+          ? filterDate
+          : dt.toLocaleDateString("en-MY", {
+              weekday: "long",
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            });
+      }
+    }
+
+    sourceRecords.sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      const nA = parseScheduleNotes(a.notes, a.created_at);
+      const nB = parseScheduleNotes(b.notes, b.created_at);
+      return (nA.startTime || "").localeCompare(nB.startTime || "");
+    });
+
+    const entries: CoachAttendanceWhatsAppEntry[] = sourceRecords.map((rec) => {
+      const { startTime: st, endTime: et, remarks: rem } = parseScheduleNotes(
+        rec.notes,
+        rec.created_at
+      );
+      const coachObj = coaches.find((c) => c.id === rec.coach_id);
+      const clsObj = rec.classes || classes.find((c) => c.id === rec.class_id);
+      return {
+        date: rec.date,
+        timeRange: formatTimeRange(st, et),
+        coachName: rec.users?.display_name || coachObj?.display_name || "Coach",
+        className: clsObj?.name || "Class",
+        locationName: clsObj?.locations?.name || undefined,
+        status: rec.status || "present",
+        remarks: rem || undefined,
+      };
+    });
+
+    const targetCoach =
+      waCoachId !== "all" ? coaches.find((c) => c.id === waCoachId) : undefined;
+
+    return buildCoachAttendanceWhatsAppText({
+      periodLabel,
+      coachName: targetCoach?.display_name || undefined,
+      entries,
+      includeRemarks: waIncludeRemarks,
+    });
+  }, [
+    expandedRecords,
+    year,
+    month,
+    waScope,
+    waDate,
+    waCoachId,
+    waIncludeRemarks,
+    filterClassId,
+    filterDate,
+    coaches,
+    classes,
+  ]);
+
+  const activeWhatsAppText =
+    waCustomText !== null ? waCustomText : generatedWhatsAppAttendanceText;
+  const waTargetCoach =
+    waCoachId !== "all" ? coaches.find((c) => c.id === waCoachId) : undefined;
+
+  const handleCopyWhatsAppText = async () => {
+    try {
+      await navigator.clipboard.writeText(activeWhatsAppText);
+      setWaCopied(true);
+      setTimeout(() => setWaCopied(false), 2500);
+    } catch {
+      alert("Could not copy automatically. Please select and copy the text manually.");
+    }
   };
 
   const buildCoachPdfUrl = (coachId: string, download = false) => {
@@ -1205,9 +1363,34 @@ export default function StaffCoachScheduleClient({
                         </div>
                       </td>
 
-                      {/* Generate / Download PDF Buttons */}
+                      {/* Generate / Download PDF & WhatsApp Buttons */}
                       <td style={{ padding: "12px 16px", textAlign: "right", whiteSpace: "nowrap" }}>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWhatsAppAttendanceModal({
+                                scope: "month",
+                                coachId: coach.id,
+                              })
+                            }
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              padding: "6px 11px",
+                              borderRadius: "var(--radius-sm)",
+                              border: "none",
+                              backgroundColor: "#16a34a",
+                              color: "#ffffff",
+                              fontSize: "0.78rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                            title={`Generate ${coachName}'s ${MONTHS[month]} ${year} attendance text for WhatsApp`}
+                          >
+                            💬 WhatsApp
+                          </button>
                           <a
                             href={buildCoachPdfUrl(coach.id, false)}
                             target="_blank"
@@ -1308,17 +1491,70 @@ export default function StaffCoachScheduleClient({
         >
           <div>
             <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "var(--ka-black)" }}>
-              Scheduled Coach Classes — {MONTHS[month]} {year}
+              Scheduled Coach Classes &amp; Attendance — {MONTHS[month]} {year}
             </h2>
             <p style={{ margin: "2px 0 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-              Showing {monthlyScheduleRecords.length} scheduled session{monthlyScheduleRecords.length === 1 ? "" : "s"} • Click the Attendance badge on any class to toggle Attended / Absent
+              Showing {monthlyScheduleRecords.length} scheduled session{monthlyScheduleRecords.length === 1 ? "" : "s"} • Update any coach&apos;s attendance status directly or generate a WhatsApp attendance report
             </p>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <input
+                type="date"
+                className="form-input"
+                style={{ width: "auto", padding: "7px 10px", fontSize: "0.83rem" }}
+                value={filterDate}
+                onChange={(e) => setFilterDate(e.target.value)}
+                title="Filter by specific date"
+              />
+              {filterDate ? (
+                <button
+                  type="button"
+                  onClick={() => setFilterDate("")}
+                  style={{
+                    padding: "7px 9px",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--border-gray)",
+                    backgroundColor: "var(--bg-light)",
+                    color: "var(--text-secondary)",
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                  title="Clear date filter"
+                >
+                  All Month
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nowDt = new Date();
+                    setYear(nowDt.getFullYear());
+                    setMonth(nowDt.getMonth());
+                    setFilterDate(todayStr);
+                  }}
+                  style={{
+                    padding: "7px 9px",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--border-gray)",
+                    backgroundColor: "var(--bg-light)",
+                    color: "var(--ka-black)",
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                  title="Filter to today's sessions"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+
             <select
               className="form-input"
-              style={{ width: "auto", minWidth: "170px", padding: "8px 12px", fontSize: "0.85rem" }}
+              style={{ width: "auto", minWidth: "160px", padding: "8px 12px", fontSize: "0.85rem" }}
               value={filterCoachId}
               onChange={(e) => setFilterCoachId(e.target.value)}
             >
@@ -1332,7 +1568,7 @@ export default function StaffCoachScheduleClient({
 
             <select
               className="form-input"
-              style={{ width: "auto", minWidth: "180px", padding: "8px 12px", fontSize: "0.85rem" }}
+              style={{ width: "auto", minWidth: "170px", padding: "8px 12px", fontSize: "0.85rem" }}
               value={filterClassId}
               onChange={(e) => setFilterClassId(e.target.value)}
             >
@@ -1343,6 +1579,27 @@ export default function StaffCoachScheduleClient({
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => openWhatsAppAttendanceModal()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 14px",
+                borderRadius: "var(--radius-sm)",
+                border: "none",
+                backgroundColor: "#16a34a",
+                color: "#ffffff",
+                fontSize: "0.84rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                boxShadow: "0 2px 8px rgba(22, 163, 74, 0.25)",
+              }}
+            >
+              💬 Generate WhatsApp Text
+            </button>
           </div>
         </div>
 
@@ -1476,24 +1733,48 @@ export default function StaffCoachScheduleClient({
                         )}
                       </td>
                       <td style={{ padding: "12px 16px", textAlign: "center", whiteSpace: "nowrap" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAttendanceStatus(rec)}
-                          disabled={isPending}
-                          title="Click to toggle Attended / Absent"
-                          style={{
-                            padding: "4px 10px",
-                            borderRadius: "999px",
-                            border: isPresent ? "1px solid #86efac" : "1px solid #fca5a5",
-                            backgroundColor: isPresent ? "#dcfce7" : "#fef2f2",
-                            color: isPresent ? "#166534" : "#dc2626",
-                            fontSize: "0.75rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          {isPresent ? "✓ Attended" : "✕ Absent"}
-                        </button>
+                        {(() => {
+                          const statusStyleMap: Record<
+                            string,
+                            { bg: string; border: string; color: string }
+                          > = {
+                            present: { bg: "#dcfce7", border: "#86efac", color: "#166534" },
+                            absent: { bg: "#fef2f2", border: "#fca5a5", color: "#dc2626" },
+                            medical: { bg: "#fef9c3", border: "#fde047", color: "#854d0e" },
+                            leave: { bg: "#e0f2fe", border: "#7dd3fc", color: "#0369a1" },
+                          };
+                          const stStyle =
+                            statusStyleMap[rec.status] || statusStyleMap.present;
+                          return (
+                            <select
+                              value={rec.status || "present"}
+                              disabled={isPending}
+                              aria-label={`Attendance status for ${coachName} on ${rec.date}`}
+                              onChange={(e) =>
+                                handleUpdateAttendanceStatus(
+                                  rec,
+                                  e.target.value as "present" | "absent" | "medical" | "leave"
+                                )
+                              }
+                              style={{
+                                padding: "5px 10px",
+                                borderRadius: "999px",
+                                border: `1px solid ${stStyle.border}`,
+                                backgroundColor: stStyle.bg,
+                                color: stStyle.color,
+                                fontSize: "0.76rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                outline: "none",
+                              }}
+                            >
+                              <option value="present">✓ Present</option>
+                              <option value="absent">✕ Absent</option>
+                              <option value="medical">🏥 Medical (MC)</option>
+                              <option value="leave">📝 Leave</option>
+                            </select>
+                          );
+                        })()}
                       </td>
                       <td style={{ padding: "12px 16px", color: "var(--text-secondary)" }}>
                         {rem || <span style={{ opacity: 0.4 }}>—</span>}
@@ -1627,6 +1908,8 @@ export default function StaffCoachScheduleClient({
                   >
                     <option value="present">Attended (Present)</option>
                     <option value="absent">Absent</option>
+                    <option value="medical">Medical (MC)</option>
+                    <option value="leave">Leave</option>
                   </select>
                 </div>
               </div>
@@ -1684,6 +1967,287 @@ export default function StaffCoachScheduleClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp Coach Attendance Text Generator Modal */}
+      {showWhatsAppModal && (
+        <div
+          onClick={() => setShowWhatsAppModal(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.6)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1100,
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="card"
+            style={{
+              maxWidth: "640px",
+              width: "100%",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: "22px 24px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 800, color: "#0f172a" }}>
+                  💬 Coach Attendance — WhatsApp Text Generator
+                </h3>
+                <p style={{ margin: "4px 0 0 0", fontSize: "0.82rem", color: "#64748b" }}>
+                  Generate a formatted attendance report to copy or send directly via WhatsApp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWhatsAppModal(false)}
+                style={{
+                  border: "none",
+                  background: "#f1f5f9",
+                  color: "#475569",
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "8px",
+                  fontWeight: 800,
+                  fontSize: "1.1rem",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Scope & Filter Controls */}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "10px",
+                alignItems: "flex-end",
+                backgroundColor: "#f8fafc",
+                padding: "12px",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                <span style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", color: "#64748b" }}>
+                  Report Scope
+                </span>
+                <div style={{ display: "inline-flex", background: "#e2e8f0", padding: "2px", borderRadius: "8px" }}>
+                  {(
+                    [
+                      { key: "filtered", label: "Current View" },
+                      { key: "daily", label: "Single Date" },
+                      { key: "month", label: `Full ${MONTHS[month]}` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setWaScope(tab.key);
+                        setWaCustomText(null);
+                      }}
+                      style={{
+                        border: "none",
+                        borderRadius: "6px",
+                        padding: "5px 10px",
+                        fontSize: "0.76rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        background: waScope === tab.key ? "#ffffff" : "transparent",
+                        color: waScope === tab.key ? "#0f172a" : "#475569",
+                        boxShadow: waScope === tab.key ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {waScope === "daily" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <span style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", color: "#64748b" }}>
+                    Date
+                  </span>
+                  <input
+                    type="date"
+                    className="form-input"
+                    style={{ padding: "5px 9px", fontSize: "0.82rem", height: "32px" }}
+                    value={waDate}
+                    onChange={(e) => {
+                      setWaDate(e.target.value);
+                      setWaCustomText(null);
+                    }}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: "160px", flex: 1 }}>
+                <span style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", color: "#64748b" }}>
+                  Coach
+                </span>
+                <select
+                  className="form-input"
+                  style={{ padding: "5px 9px", fontSize: "0.82rem", height: "32px" }}
+                  value={waCoachId}
+                  onChange={(e) => {
+                    setWaCoachId(e.target.value);
+                    setWaCustomText(null);
+                  }}
+                >
+                  <option value="all">All Coaches</option>
+                  {coaches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.display_name || "Unnamed Coach"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  fontSize: "0.8rem",
+                  fontWeight: 600,
+                  color: "#334155",
+                  cursor: "pointer",
+                  height: "32px",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={waIncludeRemarks}
+                  onChange={(e) => {
+                    setWaIncludeRemarks(e.target.checked);
+                    setWaCustomText(null);
+                  }}
+                />
+                Include remarks
+              </label>
+            </div>
+
+            {/* Editable WhatsApp Message Preview */}
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#334155" }}>
+                  WhatsApp Message Preview (editable before sending):
+                </span>
+                {waCustomText !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setWaCustomText(null)}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "#0284c7",
+                      fontSize: "0.76rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    ↺ Reset to Auto-Generated
+                  </button>
+                )}
+              </div>
+              <textarea
+                value={activeWhatsAppText}
+                onChange={(e) => setWaCustomText(e.target.value)}
+                rows={13}
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: "12px",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#f0fdf4",
+                  color: "#0f172a",
+                  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                  fontSize: "0.8rem",
+                  lineHeight: 1.5,
+                  resize: "vertical",
+                }}
+              />
+            </div>
+
+            {/* Action Buttons */}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={handleCopyWhatsAppText}
+                style={{
+                  padding: "9px 15px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: waCopied ? "#dcfce7" : "#ffffff",
+                  color: waCopied ? "#166534" : "#0f172a",
+                  fontSize: "0.84rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {waCopied ? "✓ Copied!" : "📋 Copy Text"}
+              </button>
+
+              {waTargetCoach?.phone && (
+                <a
+                  href={buildWhatsAppTextUrl(activeWhatsAppText, waTargetCoach.phone)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "9px 15px",
+                    borderRadius: "8px",
+                    backgroundColor: "#15803d",
+                    color: "#ffffff",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                  }}
+                >
+                  📲 Send to {waTargetCoach.display_name}
+                </a>
+              )}
+
+              <a
+                href={buildWhatsAppTextUrl(activeWhatsAppText)}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 16px",
+                  borderRadius: "8px",
+                  backgroundColor: "#25D366",
+                  color: "#ffffff",
+                  fontSize: "0.84rem",
+                  fontWeight: 800,
+                  textDecoration: "none",
+                  boxShadow: "0 3px 10px rgba(37, 211, 102, 0.3)",
+                }}
+              >
+                💬 Open in WhatsApp
+              </a>
+            </div>
           </div>
         </div>
       )}

@@ -132,3 +132,115 @@ export function buildWhatsAppReceiptUrl(params: ReceiptSummaryParams): string {
     ? `https://wa.me/${formattedPhone}?text=${encodedText}`
     : `https://wa.me/?text=${encodedText}`;
 }
+
+/**
+ * Builds a generic WhatsApp share URL (either direct to a phone number or open picker for any group/contact).
+ */
+export function buildWhatsAppTextUrl(text: string, phone?: string | null): string {
+  const formattedPhone = formatPhoneNumber(phone);
+  const encodedText = encodeURIComponent(text);
+
+  return formattedPhone
+    ? `https://wa.me/${formattedPhone}?text=${encodedText}`
+    : `https://wa.me/?text=${encodedText}`;
+}
+
+export interface CoachAttendanceWhatsAppEntry {
+  date: string; // YYYY-MM-DD
+  timeRange: string;
+  coachName: string;
+  className: string;
+  locationName?: string;
+  status: string;
+  remarks?: string;
+}
+
+function formatAttendanceStatusBadge(status: string): string {
+  switch (status) {
+    case "present":
+      return "✅ *Present*";
+    case "absent":
+      return "❌ *Absent*";
+    case "medical":
+      return "🏥 *Medical (MC)*";
+    case "leave":
+      return "📝 *Leave*";
+    default:
+      return `• *${status}*`;
+  }
+}
+
+function formatDateHeadingMY(dateStr: string): string {
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString("en-MY", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/**
+ * Generates a structured WhatsApp text report for coach attendance (daily, monthly, or per-coach).
+ */
+export function buildCoachAttendanceWhatsAppText(params: {
+  periodLabel: string;
+  coachName?: string;
+  entries: CoachAttendanceWhatsAppEntry[];
+  includeRemarks?: boolean;
+}): string {
+  const { periodLabel, coachName, entries, includeRemarks = true } = params;
+
+  const presentCount = entries.filter((e) => e.status === "present").length;
+  const absentCount = entries.filter((e) => e.status === "absent").length;
+  const medicalCount = entries.filter((e) => e.status === "medical").length;
+  const leaveCount = entries.filter((e) => e.status === "leave").length;
+
+  const lines: string[] = [
+    `*KINGAQUA ACADEMY — COACH ATTENDANCE REPORT* 🏊‍♂️`,
+    `----------------------------------------`,
+    `*Period:* ${periodLabel}`,
+    ...(coachName ? [`*Coach:* ${coachName}`] : []),
+    `*Total Sessions:* ${entries.length}`,
+    `✅ Present: ${presentCount}  |  ❌ Absent: ${absentCount}`,
+    ...(medicalCount > 0 || leaveCount > 0
+      ? [`🏥 Medical (MC): ${medicalCount}  |  📝 Leave: ${leaveCount}`]
+      : []),
+    `----------------------------------------`,
+  ];
+
+  if (entries.length === 0) {
+    lines.push(`_No scheduled coach sessions recorded for this period._`);
+  } else {
+    // Group entries by date cleanly
+    const byDate = new Map<string, CoachAttendanceWhatsAppEntry[]>();
+    for (const entry of entries) {
+      const list = byDate.get(entry.date) || [];
+      list.push(entry);
+      byDate.set(entry.date, list);
+    }
+
+    for (const [dateStr, dayEntries] of byDate.entries()) {
+      lines.push(`📅 *${formatDateHeadingMY(dateStr)}*`);
+      dayEntries.forEach((item, idx) => {
+        const locPart = item.locationName ? ` (${item.locationName})` : "";
+        const coachPrefix = coachName ? "" : `*${item.coachName}* — `;
+        lines.push(`${idx + 1}. ${coachPrefix}${item.className}${locPart}`);
+        lines.push(
+          `   ⏰ ${item.timeRange} | ${formatAttendanceStatusBadge(item.status)}`
+        );
+        if (includeRemarks && item.remarks?.trim()) {
+          lines.push(`   💬 _${item.remarks.trim()}_`);
+        }
+      });
+      lines.push(``);
+    }
+  }
+
+  lines.push(`----------------------------------------`);
+  lines.push(`_Generated via KingAqua Academy Admin System_`);
+
+  return lines.join("\n");
+}
