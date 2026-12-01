@@ -182,12 +182,23 @@ export default function CoachScheduleTableClient({ scheduleRecords }: Props) {
     return expandedRecords
       .filter((r) => r.date && r.date.startsWith(prefix))
       .sort((a, b) => {
-        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        // Priority hierarchy: Today & Upcoming classes on top (soonest first),
+        // followed by Completed classes below (most recent first).
+        const aIsUpcomingOrToday = a.date >= todayStr;
+        const bIsUpcomingOrToday = b.date >= todayStr;
+        if (aIsUpcomingOrToday !== bIsUpcomingOrToday) {
+          return aIsUpcomingOrToday ? -1 : 1;
+        }
+        if (a.date !== b.date) {
+          return aIsUpcomingOrToday
+            ? a.date.localeCompare(b.date)
+            : b.date.localeCompare(a.date);
+        }
         const notesA = parseScheduleNotes(a.notes, a.created_at);
         const notesB = parseScheduleNotes(b.notes, b.created_at);
         return (notesA.startTime || "").localeCompare(notesB.startTime || "");
       });
-  }, [expandedRecords, selectedYear, selectedMonth]);
+  }, [expandedRecords, selectedYear, selectedMonth, todayStr]);
 
   const stats = useMemo(() => {
     let upcoming = 0;
@@ -278,7 +289,7 @@ export default function CoachScheduleTableClient({ scheduleRecords }: Props) {
         </div>
       </div>
 
-      {/* Monthly Summary Metrics */}
+      {/* Monthly Summary Metrics (Upcoming / Today first as priority) */}
       <div
         style={{
           display: "grid",
@@ -286,21 +297,27 @@ export default function CoachScheduleTableClient({ scheduleRecords }: Props) {
           gap: "12px",
         }}
       >
+        <div
+          className="card"
+          style={{
+            padding: "16px",
+            borderLeft: "4px solid var(--ka-blue)",
+          }}
+        >
+          <p style={{ margin: "0 0 4px 0", fontSize: "0.75rem", fontWeight: 700, color: "var(--ka-blue)", textTransform: "uppercase" }}>
+            Upcoming / Today
+          </p>
+          <p style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "var(--ka-blue)" }}>
+            {stats.upcoming}
+          </p>
+        </div>
+
         <div className="card" style={{ padding: "16px" }}>
           <p style={{ margin: "0 0 4px 0", fontSize: "0.75rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>
             Total Classes ({MONTHS[selectedMonth].slice(0, 3)})
           </p>
           <p style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "var(--ka-black)" }}>
             {stats.total}
-          </p>
-        </div>
-
-        <div className="card" style={{ padding: "16px" }}>
-          <p style={{ margin: "0 0 4px 0", fontSize: "0.75rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>
-            Upcoming / Today
-          </p>
-          <p style={{ margin: 0, fontSize: "1.6rem", fontWeight: 800, color: "var(--ka-blue)" }}>
-            {stats.upcoming}
           </p>
         </div>
 
@@ -386,15 +403,57 @@ export default function CoachScheduleTableClient({ scheduleRecords }: Props) {
 
                   const isToday = item.date === todayStr;
                   const isUpcoming = item.date > todayStr;
+                  const isUpcomingOrToday = isToday || isUpcoming;
+                  const prevItem = idx > 0 ? monthlyClasses[idx - 1] : null;
+                  const prevWasUpcomingOrToday = prevItem ? prevItem.date >= todayStr : false;
+                  const showUpcomingSectionHeader =
+                    idx === 0 && isUpcomingOrToday && stats.completed > 0;
+                  const showCompletedSectionHeader =
+                    !isUpcomingOrToday && (idx === 0 || prevWasUpcomingOrToday) && stats.upcoming > 0;
 
                   return (
-                    <tr
-                      key={item.id}
-                      style={{
-                        borderBottom: idx < monthlyClasses.length - 1 ? "1px solid var(--bg-light)" : "none",
-                        backgroundColor: isToday ? "var(--bg-tint)" : "var(--ka-white)",
-                      }}
-                    >
+                    <React.Fragment key={item.id}>
+                      {showUpcomingSectionHeader && (
+                        <tr style={{ backgroundColor: "#eff6ff", borderBottom: "1px solid #bfdbfe" }}>
+                          <td
+                            colSpan={7}
+                            style={{
+                              padding: "8px 16px",
+                              fontSize: "0.74rem",
+                              fontWeight: 800,
+                              letterSpacing: "0.04em",
+                              textTransform: "uppercase",
+                              color: "#1d4ed8",
+                            }}
+                          >
+                            Upcoming &amp; Today&apos;s Classes ({stats.upcoming})
+                          </td>
+                        </tr>
+                      )}
+                      {showCompletedSectionHeader && (
+                        <tr style={{ backgroundColor: "#f8fafc", borderTop: "2px solid var(--border-gray)", borderBottom: "1px solid var(--border-gray)" }}>
+                          <td
+                            colSpan={7}
+                            style={{
+                              padding: "8px 16px",
+                              fontSize: "0.74rem",
+                              fontWeight: 800,
+                              letterSpacing: "0.04em",
+                              textTransform: "uppercase",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            Completed Classes ({stats.completed})
+                          </td>
+                        </tr>
+                      )}
+                      <tr
+                        style={{
+                          borderBottom: idx < monthlyClasses.length - 1 ? "1px solid var(--bg-light)" : "none",
+                          backgroundColor: isToday ? "var(--bg-tint)" : "var(--ka-white)",
+                          opacity: isUpcomingOrToday ? 1 : 0.85,
+                        }}
+                      >
                       <td style={{ padding: "14px 16px", color: "var(--text-secondary)", fontWeight: 600 }}>
                         {idx + 1}
                       </td>
@@ -452,7 +511,8 @@ export default function CoachScheduleTableClient({ scheduleRecords }: Props) {
                           </span>
                         )}
                       </td>
-                    </tr>
+                      </tr>
+                    </React.Fragment>
                   );
                 })}
               </tbody>

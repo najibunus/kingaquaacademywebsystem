@@ -73,6 +73,9 @@ export default async function CoachPortalPage() {
         </div>
       </div>
 
+      {/* Priority 1: Monthly Teaching Schedule (Upcoming Classes First) */}
+      <CoachScheduleTableClient scheduleRecords={(scheduleRecords as any[]) ?? []} />
+
       {/* Quick Profile View */}
       <div className={styles.profileCard}>
         <div className={styles.profileInfo}>
@@ -122,9 +125,6 @@ export default async function CoachPortalPage() {
           </Link>
         </div>
       </div>
-
-      {/* Monthly Schedule Table (Read-Only for Coaches) */}
-      <CoachScheduleTableClient scheduleRecords={(scheduleRecords as any[]) ?? []} />
 
       <div className={styles.sectionTitle}>
         Quick Evaluations
