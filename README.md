@@ -1,36 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# KingAqua Academy Web System
 
-## Getting Started
+Official web portal and management system for **KingAqua Academy** (`kingaquaacademy.my` — Kencana Aqua Academy, SSM Reg. No. `NS0250087-D`).
 
-First, run the development server:
+> **Transferring Ownership to Someone in the Company?**
+> Read the step-by-step **[Complete Ownership Handover Guide](./HANDOVER_GUIDE.md)** covering GitHub, Supabase (database & storage), Vercel (hosting), domain (`kingaquaacademy.my`), and SuperAdmin login transfer with zero downtime.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Features & Portals
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Public Landing Page (`/`)**: Academy overview, programs, pricing, FAQ, and WhatsApp registration inquiry form.
+- **SuperAdmin (`/superadmin`)**: User & role management, admin controls, payment overview, and audit logs.
+- **Admin (`/admin/*`)**: Dashboard analytics, student roster & CSV import, finances, classes, pricing, staff/coach roster, coach schedule & WhatsApp attendance reports, and spreadsheet-style **Trainer Payroll Generator** with PDF export (`/admin/payroll`).
+- **Staff (`/staff/*`)**: Daily student attendance, coach scheduling, invoices & receipt verification, sales invoices, parent management, games/tournaments, and Level 1–6 Report Card evaluations.
+- **Coach (`/coach/*`)**: Priority upcoming teaching schedule, student attendance, evaluations, and profile management.
+- **Parent (`/parent/*`)**: Multi-child dashboard, invoice viewing & simultaneous multi-child payment receipt upload, evaluations/report cards, and settings.
+- **Branded Public Receipts (`/receipt/[code]`)**: Clean masked PDF receipt links (`https://kingaquaacademy.my/receipt/RCP-...`).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## Tech Stack
 
-To learn more about Next.js, take a look at the following resources:
+- **Framework:** Next.js 16 (App Router, Turbopack), React 19, TypeScript
+- **Database, Auth & Storage:** Supabase (PostgreSQL + Auth + Storage bucket `receipts`)
+- **PDF Generation:** `@react-pdf/renderer`
+- **Hosting & Scheduled Jobs:** Vercel (`vercel.json` monthly auto-invoice cron)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Local Development
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. **Install dependencies** (Node.js `>= 20.0.0`):
+   ```bash
+   npm install
+   ```
+2. **Configure environment variables:**
+   Copy `.env.local.example` to `.env.local` and fill in your Supabase & app values (never commit `.env.local`).
+3. **Run development server:**
+   ```bash
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000).
+4. **Production build:**
+   ```bash
+   npm run build
+   ```
