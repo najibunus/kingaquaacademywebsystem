@@ -7,6 +7,15 @@ import { getInvoices as getSalesInvoices } from "@/lib/sales/store";
 import { renderToBuffer } from "@react-pdf/renderer";
 import React from "react";
 
+function resolveBrandedOrigin(url: URL): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
+  const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (isLocal) return url.origin;
+  if (configured && !configured.includes("localhost")) return configured;
+  if (url.hostname.endsWith(".vercel.app")) return "https://kingaquaacademy.my";
+  return url.origin;
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -72,11 +81,10 @@ export async function GET(
         request.headers.get("accept")?.includes("application/json");
       const forceDownload = url.searchParams.get("download") === "1";
 
-      const resolvedPublicUrl =
-        publicPdfUrl || `${url.origin}/api/receipts/${id}/pdf`;
-      const resolvedDownloadUrl = publicPdfUrl
-        ? `${publicPdfUrl}?download=${encodeURIComponent(safeFilename)}`
-        : `${url.origin}/api/receipts/${id}/pdf?download=1`;
+      const brandedOrigin = resolveBrandedOrigin(url);
+      const maskedReceiptUrl = `${brandedOrigin}/receipt/${encodeURIComponent(safeInvNum)}`;
+      const resolvedPublicUrl = maskedReceiptUrl;
+      const resolvedDownloadUrl = maskedReceiptUrl;
 
       if (isJson) {
         return NextResponse.json({
@@ -195,11 +203,11 @@ export async function GET(
       request.headers.get("accept")?.includes("application/json");
     const forceDownload = url.searchParams.get("download") === "1";
 
-    const resolvedPublicUrl =
-      publicPdfUrl || `${url.origin}/api/receipts/${id}/pdf`;
-    const resolvedDownloadUrl = publicPdfUrl
-      ? `${publicPdfUrl}?download=${encodeURIComponent(safeFilename)}`
-      : `${url.origin}/api/receipts/${id}/pdf?download=1`;
+    const brandedOrigin = resolveBrandedOrigin(url);
+    const maskedCode = isPaid ? safeReceiptId : safeInvNum;
+    const maskedReceiptUrl = `${brandedOrigin}/receipt/${encodeURIComponent(maskedCode)}`;
+    const resolvedPublicUrl = maskedReceiptUrl;
+    const resolvedDownloadUrl = maskedReceiptUrl;
 
     if (isJson) {
       return NextResponse.json({

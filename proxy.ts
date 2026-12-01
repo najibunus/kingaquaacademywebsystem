@@ -58,8 +58,9 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  // Public API routes must always pass through without redirecting logged-in or anonymous users
+  // Public API & branded receipt PDF routes must always pass through without redirecting logged-in or anonymous users
   const isPublicApi =
+    pathname.startsWith("/receipt/") ||
     pathname.startsWith("/api/receipts") ||
     pathname.startsWith("/api/coach-payment-pdf") ||
     pathname.startsWith("/api/cron") ||

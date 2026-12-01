@@ -1130,13 +1130,21 @@ export default function InvoicesClient({
         }
       }
 
-      // 3. Fallback to origin link if cloud storage upload wasn't available
+      // 3. Fallback to branded masked receipt link if JSON metadata wasn't returned
       const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const maskedOrigin =
+        origin && !origin.includes("localhost") && origin.includes("vercel.app")
+          ? "https://kingaquaacademy.my"
+          : origin;
+      const isPaidStatus = inv.payment_status === "confirmed_paid";
+      const maskedCode = (
+        isPaidStatus ? receiptId : inv.invoice_number || inv.id
+      ).replace(/[^A-Za-z0-9_-]/g, "_");
       if (!publicPdfUrl) {
-        publicPdfUrl = `${origin}/api/receipts/${inv.id}/pdf`;
+        publicPdfUrl = `${maskedOrigin}/receipt/${encodeURIComponent(maskedCode)}`;
       }
       if (!downloadPdfUrl) {
-        downloadPdfUrl = `${origin}/api/receipts/${inv.id}/pdf?download=1`;
+        downloadPdfUrl = `${maskedOrigin}/receipt/${encodeURIComponent(maskedCode)}`;
       }
 
       const clipboardCopied = await clipboardPromise;
